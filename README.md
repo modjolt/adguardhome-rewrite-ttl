@@ -18,6 +18,14 @@ ads.example.com.         10   IN  A  0.0.0.0
 
 [Asked for since March 2020](https://github.com/AdguardTeam/AdGuardHome/issues/1518) (75 thumbs-up). People in the thread see Home Assistant and Uptime Kuma fill the query log with the same rewritten names; the latest comment is from 16 December 2026.
 
+**Get it.** One file in place of your AdGuard Home binary. On Linux x64:
+
+```bash
+curl -fsSL https://github.com/modjolt/adguardhome-rewrite-ttl/releases/download/v2/AdGuardHome_linux_amd64.tar.gz | tar xz
+```
+
+Stop AdGuard Home, keep your old binary, put `AdGuardHome/AdGuardHome` in its place and start it again. Your `AdGuardHome.yaml` stays as it is, and `AdGuardHome --version` says `v1.0.2-modjolt.1`. [All downloads](https://github.com/modjolt/adguardhome-rewrite-ttl/releases/latest): Linux (x64, ARM64, ARMv7), macOS (Apple silicon and Intel) and Windows.
+
 **Asked for in** [AdGuardHome #1518](https://github.com/AdguardTeam/AdGuardHome/issues/1518).
 
 ## Install
