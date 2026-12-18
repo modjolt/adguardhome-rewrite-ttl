@@ -42,7 +42,7 @@ Nothing from the mod runs until you approve it in your own terminal. The link is
 
 A new setting, **Rewritten response TTL**, sits under Blocked response TTL in Settings, DNS, Blocking mode. In `AdGuardHome.yaml` it is `filtering.rewrite_response_ttl`, and in the API `rewrite_response_ttl` in `/control/dns_config`.
 
-- **Every answer AdGuard Home makes up itself** gets it: the DNS rewrites table, `$dnsrewrite` rules and the hosts file. A rewrite to another name (a CNAME) gets it too.
+- **Rewritten answers** get it: the DNS rewrites table and `$dnsrewrite` rules, also a rewrite to another name (a CNAME). Names from the hosts file go through the same code and get it too; the checks cover the first two.
 - **Blocked answers keep** Blocked response TTL, so a domain you unblock works again after a few seconds.
 - **0 means as before**: rewrites follow Blocked response TTL. 0 is the default, so nothing changes until you set it.
 - **Answers from your upstream servers** keep their own TTL, as before.
@@ -65,7 +65,7 @@ A new setting, **Rewritten response TTL**, sits under Blocked response TTL in Se
 | macOS | Native. | 2026-12-18, on a Mac. Code: AdGuard Home v1.0.2, mod tree `aa1e5ab4c9d8a5b6de0c4c256fec08170fd182ce`. Evidence: `rewrite-ttl/images/rewrite-ttl.png` in that tree. Checks: `rewrite-ttl` and `rewrites-unchanged`. |
 | Linux | The app can run on Linux. | Not recorded. |
 
-Needs Go 1.27 or newer, and Node.js for the web interface.
+No Node.js requirement. Needs Go 1.27 or newer, and Node.js for the web interface.
 
 ## Licence
 
