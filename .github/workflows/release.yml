@@ -1,0 +1,112 @@
+# Builds the downloads from AdGuard Home's source and the patch in this repository, runs AdGuard Home's tests and the
+# mod's own checks, tries the result on Linux, macOS and Windows, and only then makes the release.
+# Started by a tag, or by hand to build and try without a release.
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  AGH_SHA: f22b1d1a1418189d6d2b07742f25df6fc3c4b32b
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: mod, persist-credentials: false }
+      - name: Get AdGuard Home's source, v1.0.2, by commit
+        run: |
+          git init -q app
+          git -C app fetch -q --depth 1 https://github.com/AdguardTeam/AdGuardHome.git "$AGH_SHA"
+          git -C app checkout -q FETCH_HEAD
+          test "$(git -C app rev-parse HEAD)" = "$AGH_SHA"
+      - run: git -C app apply "$PWD/mod/rewrite-ttl/patch.diff"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: '24' }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: '1.27.4', cache: false }
+      - name: The web interface
+        working-directory: app/client_v2
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run build-prod
+      - name: AdGuard Home's own tests where the mod changes code
+        working-directory: app
+        run: go test ./internal/dnsforward/... ./internal/filtering/... ./internal/home/...
+      - name: Build
+        working-directory: app
+        run: |
+          mkdir ../dist
+          V=github.com/AdguardTeam/AdGuardHome/internal/version
+          T=$(git log -1 --format=%ct)
+          for t in linux/amd64 linux/arm64 linux/arm/7 darwin/arm64 darwin/amd64 windows/amd64; do
+            IFS=/ read -r os arch arm <<< "$t"
+            exe=AdGuardHome; [ $os = windows ] && exe=AdGuardHome.exe
+            name=AdGuardHome_${os}_${arch}${arm:+v$arm}
+            rm -rf out && mkdir -p out/AdGuardHome
+            # development channel: AdGuard Home's own updater stays off, so it never replaces itself with the official build
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOARM=$arm go build -trimpath -o out/AdGuardHome/$exe \
+              -ldflags "-s -w -X $V.version=v1.0.2-modjolt.1 -X $V.channel=development -X $V.committime=$T ${arm:+-X $V.goarm=$arm}" .
+            cp LICENSE.txt out/AdGuardHome/
+            if [ $os = windows ]; then (cd out && zip -qr ../../dist/$name.zip AdGuardHome); else tar -C out -czf ../dist/$name.tar.gz AdGuardHome; fi
+          done
+          cd ../dist && sha256sum * | tee SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: github.ref_type == 'tag'
+        with: { subject-path: 'dist/AdGuardHome_*' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: dist, path: dist }
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, file: AdGuardHome_linux_amd64.tar.gz }
+          - { os: ubuntu-24.04-arm, file: AdGuardHome_linux_arm64.tar.gz }
+          - { os: macos-15, file: AdGuardHome_darwin_arm64.tar.gz }
+          - { os: macos-15-intel, file: AdGuardHome_darwin_amd64.tar.gz }
+          - { os: windows-2025, file: AdGuardHome_windows_amd64.zip }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run: { shell: bash }
+    steps:
+      - name: Keep line endings as they are (Windows)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: dist, path: dist }
+      - name: Unpack, as a user would
+        run: |
+          case "${{ matrix.file }}" in *.zip) python -m zipfile -e "dist/${{ matrix.file }}" . ;; *) tar xzf "dist/${{ matrix.file }}" ;; esac
+          ./AdGuardHome/AdGuardHome --version | tee /dev/stderr | grep -F 'v1.0.2-modjolt.1'
+      - name: The mod's own checks, on the downloaded file
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" rewrite-ttl/checks/ttl.py rewrite
+          "$PY" rewrite-ttl/checks/ttl.py stock
+        env:
+          MODJOLT_BUILD: ${{ github.workspace }}/AdGuardHome
+  release:
+    if: github.ref_type == 'tag'
+    needs: try
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: dist, path: dist }
+      - run: gh release create "$TAG" dist/* --verify-tag --title "AdGuard Home 1.0.2 with a separate TTL for DNS rewrites" --notes-file build/release-notes.md
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
