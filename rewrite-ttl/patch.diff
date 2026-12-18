@@ -1,0 +1,539 @@
+diff --git a/client_v2/src/__locales/en.json b/client_v2/src/__locales/en.json
+index 75c4197275719a1ce7ca85ea35a68f9ec3b6ae32..976779c58f4dee1af2e0d3c3cada20fd0f1d2c76 100644
+--- a/client_v2/src/__locales/en.json
++++ b/client_v2/src/__locales/en.json
+@@ -213,6 +213,7 @@
+   "dns_blocking_mode_refused_desc": "Responds with REFUSED code",
+   "dns_blocking_mode_title": "Blocking mode",
+   "dns_blocking_mode_ttl_label": "Blocked response TTL, in seconds",
++  "dns_rewrite_ttl_label": "Rewritten response TTL, in seconds",
+   "dns_blocking_mode_ttl_placeholder": "Enter TTL",
+   "dns_bootstrap_dns_desc": "Sets the DNS servers used to resolve the hostnames of DoH/DoT upstream resolvers",
+   "dns_bootstrap_dns_desc_2": "Enter one IP address per line. Comments must start on a new line with #",
+@@ -616,6 +617,7 @@
+   "server_config_blocking_mode_ipv4_faq": "IP address to return for a blocked A request",
+   "server_config_blocking_mode_ipv6_faq": "IP address to return for a blocked AAAA request",
+   "server_config_blocking_mode_ttl_faq": "Specifies how long clients should cache a filtered response",
++  "server_config_rewrite_ttl_faq": "Specifies how long clients should cache an answer made from a DNS rewrite, a $dnsrewrite rule or a hosts file. 0 means the same as the blocked response TTL",
+   "server_config_rate_limit": "Rate limit, RPS",
+   "set_static_ip": "Set a static IP address",
+   "set_static_ip_manually": "Set static IP address",
+diff --git a/client_v2/src/api/model/dNSConfig.ts b/client_v2/src/api/model/dNSConfig.ts
+index de5c05b851584c60ced7ac2127508162aa418ede..e18f049bf2cd6916f5a4ec3329d76e465aa36281 100644
+--- a/client_v2/src/api/model/dNSConfig.ts
++++ b/client_v2/src/api/model/dNSConfig.ts
+@@ -36,6 +36,11 @@ export interface DNSConfig {
+      * @minimum 0
+      */
+     blocked_response_ttl?: number;
++    /**
++     * TTL for answers made from DNS rewrites, $dnsrewrite rules and hosts files.  0 means the same as blocked_response_ttl.
++     * @minimum 0
++     */
++    rewrite_response_ttl?: number;
+     /** Protection is pause until this time.  Nullable. */
+     protection_disabled_until?: string;
+     edns_cs_enabled?: boolean;
+diff --git a/client_v2/src/components/DnsSettings/ServerConfig/blocks/BlockingModeDialog.tsx b/client_v2/src/components/DnsSettings/ServerConfig/blocks/BlockingModeDialog.tsx
+index cf9aa42ffa6a041f699a33df2030649a9920df4b..e822a13f25445db0fb35cc62610f0438f98b8922 100644
+--- a/client_v2/src/components/DnsSettings/ServerConfig/blocks/BlockingModeDialog.tsx
++++ b/client_v2/src/components/DnsSettings/ServerConfig/blocks/BlockingModeDialog.tsx
+@@ -61,14 +61,29 @@ export const BlockingModeDialog = (props: Props) => {
+         },
+     );
+ 
++    const rewriteTtl = useField<number>(
++        () => props.open(),
++        () => dnsConfigState.rewrite_response_ttl,
++        {
++            validate: (v) => {
++                if (Number.isNaN(v)) {
++                    return intl.getMessage('form_error_required');
++                }
++                return validateBetween(v, UINT32_RANGE.MIN, UINT32_RANGE.MAX) || '';
++            },
++        },
++    );
++
+     const handleSubmit = () => {
+         const isCustom = blockingMode() === BLOCKING_MODES.custom_ip;
+         if (isCustom && (blockingIpv4.validate() || blockingIpv6.validate())) return;
+         if (ttl.validate()) return;
++        if (rewriteTtl.validate()) return;
+ 
+         const payload: Record<string, unknown> = {
+             blocking_mode: blockingMode(),
+             blocked_response_ttl: ttl.value(),
++            rewrite_response_ttl: rewriteTtl.value(),
+         };
+         if (blockingMode() === BLOCKING_MODES.custom_ip) {
+             payload.blocking_ipv4 = blockingIpv4.value();
+@@ -172,6 +187,33 @@ export const BlockingModeDialog = (props: Props) => {
+                     onCard
+                 />
+             </div>
++
++            <div class={theme.form.input}>
++                <Input
++                    type="number"
++                    id="rewrite_response_ttl"
++                    label={
++                        <>
++                            {intl.getMessage('dns_rewrite_ttl_label')}
++                            <FaqTooltip
++                                text={intl.getMessage('server_config_rewrite_ttl_faq')}
++                                menuSize="large"
++                            />
++                        </>
++                    }
++                    placeholder={intl.getMessage('dns_blocking_mode_ttl_placeholder')}
++                    value={rewriteTtl.value()}
++                    onChange={(e) =>
++                        rewriteTtl.setValue(e.target.value === '' ? NaN : Number(e.target.value))
++                    }
++                    onBlur={() => rewriteTtl.validate()}
++                    min={UINT32_RANGE.MIN}
++                    max={UINT32_RANGE.MAX}
++                    errorMessage={rewriteTtl.error()}
++                    size="large"
++                    onCard
++                />
++            </div>
+         </ConfigDialog>
+     );
+ };
+diff --git a/client_v2/src/initialState.ts b/client_v2/src/initialState.ts
+index 0853775634bc771c9927efee5c3c4258451acd39..ab7b7e5421b001edcae265e6d9b71254f76233e2 100644
+--- a/client_v2/src/initialState.ts
++++ b/client_v2/src/initialState.ts
+@@ -503,6 +503,7 @@ export const initialState: RootState = {
+         blocking_ipv4: DEFAULT_BLOCKING_IPV4,
+         blocking_ipv6: DEFAULT_BLOCKING_IPV6,
+         blocked_response_ttl: 10,
++        rewrite_response_ttl: 0,
+         upstream_timeout: 10,
+         edns_cs_enabled: false,
+         disable_ipv6: false,
+diff --git a/client_v2/src/stores/dnsConfig.ts b/client_v2/src/stores/dnsConfig.ts
+index 1c687d08e935b3ecef870e4fe2561ad66046f2c3..04bdef9c57ff9ce3ca6ede6a92d19adee5fb9f50 100644
+--- a/client_v2/src/stores/dnsConfig.ts
++++ b/client_v2/src/stores/dnsConfig.ts
+@@ -16,6 +16,7 @@ type DnsConfigState = {
+     blocking_ipv4: string;
+     blocking_ipv6: string;
+     blocked_response_ttl: number;
++    rewrite_response_ttl: number;
+     upstream_timeout: number;
+     edns_cs_enabled: boolean;
+     disable_ipv6: boolean;
+@@ -53,6 +54,7 @@ const initialState: DnsConfigState = {
+     blocking_ipv4: DEFAULT_BLOCKING_IPV4,
+     blocking_ipv6: DEFAULT_BLOCKING_IPV6,
+     blocked_response_ttl: 10,
++    rewrite_response_ttl: 0,
+     upstream_timeout: 10,
+     edns_cs_enabled: false,
+     disable_ipv6: false,
+diff --git a/internal/dnsforward/filter.go b/internal/dnsforward/filter.go
+index 66816c2d85e71fb97fbfa2ade7ff1afa04bc878d..c1238fe7cdb0f8a422207242e9bce02ef551a4ee 100644
+--- a/internal/dnsforward/filter.go
++++ b/internal/dnsforward/filter.go
+@@ -65,17 +65,31 @@ func (s *Server) filterDNSRequest(
+ 		filtering.FilteredSafeSearch,
+ 		filtering.Rewritten:
+ 		pctx.Res = s.getCNAMEWithIPs(ctx, req, res.IPList, res.CanonName)
++		if res.Reason == filtering.Rewritten {
++			s.setRewriteTTL(pctx.Res.Answer)
++		}
+ 	case
+ 		filtering.RewrittenAutoHosts,
+ 		filtering.RewrittenRule:
+ 		if err = s.filterDNSRewrite(ctx, req, res, pctx); err != nil {
+ 			return nil, err
+ 		}
++
++		s.setRewriteTTL(pctx.Res.Answer)
+ 	}
+ 
+ 	return res, err
+ }
+ 
++// setRewriteTTL gives the records of a rewritten answer the TTL for rewritten
++// responses.
++func (s *Server) setRewriteTTL(rrs []dns.RR) {
++	ttl := s.dnsFilter.RewriteResponseTTL()
++	for _, rr := range rrs {
++		rr.Header().Ttl = ttl
++	}
++}
++
+ // isRewrittenCNAME returns true if the request considered to be rewritten with
+ // CNAME and has no resolved IPs.
+ func isRewrittenCNAME(res *filtering.Result) (ok bool) {
+diff --git a/internal/dnsforward/http.go b/internal/dnsforward/http.go
+index a07e8f9aca29a1edc14bc8c1264aea42ed0266f5..365a0cbc8c636d0544662d0251fa37b8e95d8916 100644
+--- a/internal/dnsforward/http.go
++++ b/internal/dnsforward/http.go
+@@ -85,6 +85,10 @@ type jsonDNSConfig struct {
+ 	// BlockedResponseTTL is the TTL for blocked responses.
+ 	BlockedResponseTTL *uint32 `json:"blocked_response_ttl"`
+ 
++	// RewriteResponseTTL is the TTL for rewritten responses; 0 means the same
++	// as BlockedResponseTTL.
++	RewriteResponseTTL *uint32 `json:"rewrite_response_ttl"`
++
+ 	// CacheSize in bytes.
+ 	CacheSize *uint32 `json:"cache_size"`
+ 
+@@ -148,6 +152,7 @@ func (s *Server) getDNSConfig(ctx context.Context) (c *jsonDNSConfig) {
+ 	fallbacks := stringutil.CloneSliceOrEmpty(s.conf.FallbackDNS)
+ 	blockingMode, blockingIPv4, blockingIPv6 := s.dnsFilter.BlockingMode()
+ 	blockedResponseTTL := s.dnsFilter.BlockedResponseTTL()
++	rewriteResponseTTL := s.dnsFilter.RewriteResponseTTLSetting()
+ 	ratelimit := s.conf.Ratelimit
+ 	ratelimitSubnetLenIPv4 := s.conf.RatelimitSubnetLenIPv4
+ 	ratelimitSubnetLenIPv6 := s.conf.RatelimitSubnetLenIPv6
+@@ -209,6 +214,7 @@ func (s *Server) getDNSConfig(ctx context.Context) (c *jsonDNSConfig) {
+ 		DNSSECEnabled:            &enableDNSSEC,
+ 		DisableIPv6:              &aaaaDisabled,
+ 		BlockedResponseTTL:       &blockedResponseTTL,
++		RewriteResponseTTL:       &rewriteResponseTTL,
+ 		CacheEnabled:             &cacheEnabled,
+ 		CacheSize:                &cacheSize,
+ 		CacheMinTTL:              &cacheMinTTL,
+@@ -594,6 +600,10 @@ func (s *Server) setConfig(dc *jsonDNSConfig) (shouldRestart bool) {
+ 		s.dnsFilter.SetBlockedResponseTTL(*dc.BlockedResponseTTL)
+ 	}
+ 
++	if dc.RewriteResponseTTL != nil {
++		s.dnsFilter.SetRewriteResponseTTL(*dc.RewriteResponseTTL)
++	}
++
+ 	if dc.ProtectionEnabled != nil {
+ 		s.dnsFilter.SetProtectionEnabled(*dc.ProtectionEnabled)
+ 	}
+diff --git a/internal/dnsforward/process.go b/internal/dnsforward/process.go
+index 4c90a31562bc5f89d56f602122edff21f320ae7f..f652efe9935d2b953462a86a043c247f42ae6e6d 100644
+--- a/internal/dnsforward/process.go
++++ b/internal/dnsforward/process.go
+@@ -577,6 +577,10 @@ func (s *Server) processFilteringAfterResponse(
+ 		pctx.Req.Question[0], pctx.Res.Question[0] = dctx.origQuestion, dctx.origQuestion
+ 
+ 		rr := s.genAnswerCNAME(pctx.Req, res.CanonName)
++		if res.Reason != filtering.FilteredSafeSearch {
++			s.setRewriteTTL([]dns.RR{rr})
++		}
++
+ 		answer := append([]dns.RR{rr}, pctx.Res.Answer...)
+ 		pctx.Res.Answer = answer
+ 
+diff --git a/internal/dnsforward/testdata/TestDNSForwardHTTP_handleGetConfig.json b/internal/dnsforward/testdata/TestDNSForwardHTTP_handleGetConfig.json
+index 90dd8849108d7e254bb62999a286d0860bbf10c2..62291428db8c1e99957420e02f55d6d617a8b0b9 100644
+--- a/internal/dnsforward/testdata/TestDNSForwardHTTP_handleGetConfig.json
++++ b/internal/dnsforward/testdata/TestDNSForwardHTTP_handleGetConfig.json
+@@ -35,6 +35,7 @@
+     "cache_enabled": false,
+     "cache_optimistic": false,
+     "resolve_clients": false,
++    "rewrite_response_ttl": 0,
+     "use_private_ptr_resolvers": false,
+     "local_ptr_upstreams": [],
+     "edns_cs_use_custom": false,
+@@ -76,6 +77,7 @@
+     "cache_enabled": false,
+     "cache_optimistic": false,
+     "resolve_clients": false,
++    "rewrite_response_ttl": 0,
+     "use_private_ptr_resolvers": false,
+     "local_ptr_upstreams": [],
+     "edns_cs_use_custom": false,
+@@ -117,6 +119,7 @@
+     "cache_enabled": false,
+     "cache_optimistic": false,
+     "resolve_clients": false,
++    "rewrite_response_ttl": 0,
+     "use_private_ptr_resolvers": false,
+     "local_ptr_upstreams": [],
+     "edns_cs_use_custom": false,
+diff --git a/internal/dnsforward/testdata/TestDNSForwardHTTP_handleSetConfig.json b/internal/dnsforward/testdata/TestDNSForwardHTTP_handleSetConfig.json
+index bde57a1268bf6e374be8ead3e4f72da9c479fccd..0318f1225e2b18787a0353ee45d300ca7eb81fed 100644
+--- a/internal/dnsforward/testdata/TestDNSForwardHTTP_handleSetConfig.json
++++ b/internal/dnsforward/testdata/TestDNSForwardHTTP_handleSetConfig.json
+@@ -40,6 +40,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -83,6 +84,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -127,6 +129,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -171,6 +174,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -215,6 +219,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -261,6 +266,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -308,6 +314,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -352,6 +359,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -398,6 +406,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": true,
+@@ -444,6 +453,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -488,6 +498,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -532,6 +543,7 @@
+       "cache_enabled": true,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -577,6 +589,7 @@
+       "cache_enabled": true,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -621,6 +634,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -665,6 +679,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -711,6 +726,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -757,6 +773,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -802,6 +819,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -846,6 +864,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -892,6 +911,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [
+         "123.123.123.123"
+@@ -941,6 +961,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -985,6 +1006,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -1033,6 +1055,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -1077,6 +1100,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -1124,6 +1148,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+@@ -1168,6 +1193,7 @@
+       "cache_enabled": false,
+       "cache_optimistic": false,
+       "resolve_clients": false,
++      "rewrite_response_ttl": 0,
+       "use_private_ptr_resolvers": false,
+       "local_ptr_upstreams": [],
+       "edns_cs_use_custom": false,
+diff --git a/internal/filtering/filtering.go b/internal/filtering/filtering.go
+index aad0e221a0d16fb112084865c6474b4839e2e5b0..6c65350750685ea49c4997868264fa3563801f42 100644
+--- a/internal/filtering/filtering.go
++++ b/internal/filtering/filtering.go
+@@ -184,6 +184,11 @@ type Config struct {
+ 	// 0, then default value is used (3600).
+ 	BlockedResponseTTL uint32 `yaml:"blocked_response_ttl"`
+ 
++	// RewriteResponseTTL is the time-to-live value for answers made from DNS
++	// rewrites, $dnsrewrite rules and hosts files.  If 0, rewritten answers use
++	// BlockedResponseTTL, as before.
++	RewriteResponseTTL uint32 `yaml:"rewrite_response_ttl"`
++
+ 	// FilteringEnabled indicates whether or not use filter lists.
+ 	FilteringEnabled bool `yaml:"filtering_enabled"`
+ 
+@@ -475,6 +480,36 @@ func (d *DNSFilter) SetBlockedResponseTTL(ttl uint32) {
+ 	d.conf.BlockedResponseTTL = ttl
+ }
+ 
++// SetRewriteResponseTTL sets TTL for rewritten responses.  0 means the same as
++// for blocked responses.
++func (d *DNSFilter) SetRewriteResponseTTL(ttl uint32) {
++	d.confMu.Lock()
++	defer d.confMu.Unlock()
++
++	d.conf.RewriteResponseTTL = ttl
++}
++
++// RewriteResponseTTLSetting returns the configured TTL for rewritten responses,
++// which is 0 when they follow the TTL for blocked responses.
++func (d *DNSFilter) RewriteResponseTTLSetting() (ttl uint32) {
++	d.confMu.Lock()
++	defer d.confMu.Unlock()
++
++	return d.conf.RewriteResponseTTL
++}
++
++// RewriteResponseTTL returns the TTL to use for rewritten responses.
++func (d *DNSFilter) RewriteResponseTTL() (ttl uint32) {
++	d.confMu.Lock()
++	defer d.confMu.Unlock()
++
++	if d.conf.RewriteResponseTTL != 0 {
++		return d.conf.RewriteResponseTTL
++	}
++
++	return d.conf.BlockedResponseTTL
++}
++
+ // BlockedResponseTTL returns TTL for blocked responses.
+ func (d *DNSFilter) BlockedResponseTTL() (ttl uint32) {
+ 	d.confMu.Lock()
+diff --git a/openapi/openapi.yaml b/openapi/openapi.yaml
+index 6c477bfc8cae83486eadcee59c81ba6304b06be7..7cc3d1fa77b8e50df9cd7ad5b5f6cb9c84d77fe1 100644
+--- a/openapi/openapi.yaml
++++ b/openapi/openapi.yaml
+@@ -1462,6 +1462,12 @@
+           'type': 'integer'
+           'minimum': 0
+           'description': 'TTL for blocked responses.'
++        'rewrite_response_ttl':
++          'type': 'integer'
++          'minimum': 0
++          'description': >
++            TTL for answers made from DNS rewrites, $dnsrewrite rules and hosts
++            files.  0 means the same as blocked_response_ttl.
+         'protection_disabled_until':
+           'type': 'string'
+           'description': 'Protection is pause until this time.  Nullable.'

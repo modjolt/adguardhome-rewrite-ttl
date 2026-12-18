@@ -1,0 +1,106 @@
+{
+  "apexMod": 2,
+  "minEngine": "0.1.0",
+  "madeWith": "0.4.0-rc.6",
+  "id": "rewrite-ttl",
+  "title": "Set a separate TTL for DNS rewrites: rewritten answers get their own…",
+  "author": "Amit Spitzer",
+  "app": "AdguardTeam/AdGuardHome",
+  "upstream": "https://github.com/AdguardTeam/AdGuardHome",
+  "base": {
+    "ref": "v1.0.2",
+    "sha": "f22b1d1a1418189d6d2b07742f25df6fc3c4b32b"
+  },
+  "requires": [],
+  "checks": [
+    {
+      "name": "rewrite-ttl",
+      "run": "python3 \"$MODJOLT_CHECKS/ttl.py\" rewrite"
+    },
+    {
+      "name": "rewrites-unchanged",
+      "run": "python3 \"$MODJOLT_CHECKS/ttl.py\" stock"
+    }
+  ],
+  "files": [
+    "client_v2/src/__locales/en.json",
+    "client_v2/src/api/model/dNSConfig.ts",
+    "client_v2/src/components/DnsSettings/ServerConfig/blocks/BlockingModeDialog.tsx",
+    "client_v2/src/initialState.ts",
+    "client_v2/src/stores/dnsConfig.ts",
+    "internal/dnsforward/filter.go",
+    "internal/dnsforward/http.go",
+    "internal/dnsforward/process.go",
+    "internal/dnsforward/testdata/TestDNSForwardHTTP_handleGetConfig.json",
+    "internal/dnsforward/testdata/TestDNSForwardHTTP_handleSetConfig.json",
+    "internal/filtering/filtering.go",
+    "openapi/openapi.yaml"
+  ],
+  "guards": [
+    "rewrites-unchanged"
+  ],
+  "evidence": {
+    "state": "verified",
+    "proven": [
+      "rewrite-ttl"
+    ],
+    "guards": [
+      "rewrites-unchanged"
+    ],
+    "on": {
+      "version": "v1.0.2",
+      "commit": "f22b1d1a1418189d6d2b07742f25df6fc3c4b32b",
+      "os": "darwin-arm64",
+      "osVersion": "27.3",
+      "date": "2026-12-18"
+    },
+    "record": {
+      "status": "verified",
+      "state": "verified",
+      "ref": "v1.0.2",
+      "commit": "f22b1d1a1418189d6d2b07742f25df6fc3c4b32b",
+      "content": "4208bcf65688cf9afc68551003a2ba76aab88a6cadef59792de56b6fccfecaff",
+      "refKind": "tag",
+      "env": {
+        "os": "darwin",
+        "arch": "arm64",
+        "where": "host",
+        "osVersion": "27.3"
+      },
+      "checks": [
+        {
+          "name": "rewrite-ttl",
+          "role": "proof",
+          "result": "pass"
+        },
+        {
+          "name": "rewrites-unchanged",
+          "role": "guard",
+          "result": "pass"
+        }
+      ],
+      "date": "2026-12-18",
+      "exact": true
+    }
+  },
+  "setup": {
+    "install": "go mod download",
+    "test": "go test ./...",
+    "build": "go build -o \"$MODJOLT_BUILD/AdGuardHome\" .",
+    "hints": [
+      "checks should run the built program from \"$MODJOLT_BUILD/<name>\" instead of building it themselves"
+    ],
+    "run": "{copy}/.apex/build/AdGuardHome"
+  },
+  "hash": "4208bcf65688cf9afc68551003a2ba76aab88a6cadef59792de56b6fccfecaff",
+  "listing": {
+    "description": "Set a separate TTL for DNS rewrites: rewritten answers get their own…, for AdguardTeam/AdGuardHome v1.0.2. Community mod by Amit Spitzer. Not reviewed by ModJolt. Runs on macOS. Linux not recorded.",
+    "topics": [
+      "vibe-modding",
+      "modjolt-mod",
+      "adguardhome-mod",
+      "adguardhome",
+      "go"
+    ]
+  }
+}

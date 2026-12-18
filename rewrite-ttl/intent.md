@@ -1,0 +1,1 @@
+Set a separate TTL for DNS rewrites: rewritten answers get their own time-to-live (for example 300 seconds) instead of the blocked-response TTL, so devices stop re-asking every 10 seconds, while blocked answers keep their short TTL
