@@ -87,7 +87,8 @@ jobs:
       - name: Unpack, as a user would
         run: |
           case "${{ matrix.file }}" in *.zip) python -m zipfile -e "dist/${{ matrix.file }}" . ;; *) tar xzf "dist/${{ matrix.file }}" ;; esac
-          ./AdGuardHome/AdGuardHome --version | tee /dev/stderr | grep -F 'v1.0.2-modjolt.1'
+          v=$(./AdGuardHome/AdGuardHome --version); echo "$v"
+          grep -qF 'v1.0.2-modjolt.1' <<< "$v"
       - name: The mod's own checks, on the downloaded file
         run: |
           PY=$(command -v python3 || command -v python)
