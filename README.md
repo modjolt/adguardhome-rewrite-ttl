@@ -16,7 +16,7 @@ $ dig @192.168.1.2 ads.example.com
 ads.example.com.         10   IN  A  0.0.0.0
 ```
 
-[77 people asked for this](https://github.com/AdguardTeam/AdGuardHome/issues/1518) since March 2020, most recently on 16 December 2026, because Home Assistant and Uptime Kuma fill the query log with the same rewritten names.
+[Asked for since March 2020](https://github.com/AdguardTeam/AdGuardHome/issues/1518) (75 thumbs-up). People in the thread see Home Assistant and Uptime Kuma fill the query log with the same rewritten names; the latest comment is from 16 December 2026.
 
 **Asked for in** [AdGuardHome #1518](https://github.com/AdguardTeam/AdGuardHome/issues/1518).
 
