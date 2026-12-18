@@ -71,7 +71,7 @@ jobs:
         include:
           - { os: ubuntu-24.04, file: AdGuardHome_linux_amd64.tar.gz }
           - { os: ubuntu-24.04-arm, file: AdGuardHome_linux_arm64.tar.gz }
-          - { os: macos-15, file: AdGuardHome_darwin_arm64.tar.gz }
+          - { os: macos-26, file: AdGuardHome_darwin_arm64.tar.gz }
           - { os: macos-15-intel, file: AdGuardHome_darwin_amd64.tar.gz }
           - { os: windows-2025, file: AdGuardHome_windows_amd64.zip }
     runs-on: ${{ matrix.os }}
