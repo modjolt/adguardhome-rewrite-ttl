@@ -3,7 +3,7 @@
 <!-- modjolt:generated start -->
 <img src="images/modjolt-mark.png" alt="ModJolt" width="160">
 
-**Official ModJolt mod.** Not endorsed by AdGuard.
+**Official [ModJolt](https://github.com/modjolt/modjolt) mod.** ModJolt: you describe the feature you want in an app, Claude Code builds it, and ModJolt keeps it working when the app updates. Not endorsed by AdGuard.
 
 ![AdGuard Home's Blocking mode dialog: Blocked response TTL 10, and the new Rewritten response TTL field set to 300](images/rewrite-ttl.png)
 
