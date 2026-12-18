@@ -73,7 +73,7 @@ A new setting, **Rewritten response TTL**, sits under Blocked response TTL in Se
 | macOS | Native. | 2026-12-18, on a Mac. Code: AdGuard Home v1.0.2, mod tree `aa1e5ab4c9d8a5b6de0c4c256fec08170fd182ce`. Evidence: `rewrite-ttl/images/rewrite-ttl.png` in that tree. Checks: `rewrite-ttl` and `rewrites-unchanged`. |
 | Linux | The app can run on Linux. | Not recorded. |
 
-Checked with Node.js 22. Needs Go 1.27 or newer; Node.js builds the web interface.
+Checked with Node.js 22. Needs Go 1.27 or newer; Node.js builds the web interface. The download at the top needs neither Go nor ModJolt.
 
 ## Licence
 
